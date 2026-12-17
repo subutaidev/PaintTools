@@ -255,7 +255,7 @@ const endC=()=>{drag=-1;render()};cb.addEventListener('pointerup',endC);cb.addEv
 function setLevels(n){levels=Math.max(MIN_LV,Math.min(MAX_LV,n));$('lv').textContent=levels;defCuts();render()}
 $('minus').onclick=()=>setLevels(levels-1);
 $('plus').onclick=()=>setLevels(levels+1);
-$('reset').onclick=()=>{setLevels(5);toast('Cortes reiniciados')};
+$('reset').onclick=()=>{setLevels(4);toast('Cortes reiniciados')};
 document.querySelectorAll('.seg button').forEach(b=>b.onclick=()=>{mode=+b.dataset.m;document.querySelectorAll('.seg button').forEach(x=>x.setAttribute('aria-pressed',x===b));$('lvcard').hidden=mode!==1;render()});
 
 const pick=()=>$('file').click();
