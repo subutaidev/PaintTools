@@ -32,6 +32,13 @@ header h1{font:italic 600 44px/1.05 Fraunces,Georgia,serif;font-variation-settin
 header p{margin:2px 0 0;color:var(--mute);font-size:14px}
 #stage{position:relative;background:#0e0e0e;border-radius:18px;overflow:hidden;min-height:44vh;display:grid;place-items:center}
 #view{display:block;max-width:100%;max-height:62vh;width:auto;height:auto}
+#stage,#pstage{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#stage{touch-action:pan-y}
+#stage.zoomed{touch-action:none;cursor:grab}
+#view,#pv{transform-origin:50% 50%;will-change:transform}
+.zoom{position:absolute;z-index:2;right:10px;bottom:10px;display:flex;border-radius:12px;overflow:hidden;background:#000a;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);touch-action:manipulation}
+.zoom button{width:44px;height:44px;background:none;font-size:20px;line-height:1}
+.zoom button[data-z="0"]{width:54px;font-size:14px;font-weight:600;font-variant-numeric:tabular-nums}
 #ph{display:flex;flex-direction:column;align-items:center;gap:10px;color:var(--mute);text-align:center;padding:30px;background:none;width:100%;height:100%;min-height:44vh;justify-content:center}
 #ph svg{opacity:.7}
 #busy{position:fixed;z-index:8;left:50%;top:50%;transform:translate(-50%,-50%);background:#000c;padding:8px 16px;border-radius:99px;font-size:14px;display:none}
@@ -75,6 +82,7 @@ header p{margin:2px 0 0;color:var(--mute);font-size:14px}
 <div id="stage">
  <button id="ph" type="button"><svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-9 8"/></svg><span>Toca aquí o en <b>Elegir foto</b><br>para empezar</span></button>
  <canvas id="view" hidden></canvas>
+ <div class="zoom" role="group" aria-label="Zoom" hidden><button type="button" data-z="-1" aria-label="Alejar">−</button><button type="button" data-z="0" aria-label="Ajustar a la pantalla">1×</button><button type="button" data-z="1" aria-label="Acercar">+</button></div>
 </div>
 <div class="seg" role="group" aria-label="Vista">
  <button data-m="0" aria-pressed="true">Original</button>
@@ -121,11 +129,12 @@ header p{margin:2px 0 0;color:var(--mute);font-size:14px}
 </style>
 <section id="tabP" role="tabpanel" aria-label="Color" hidden>
 <main>
-<header><h1>Color</h1><p>Arrastra el dedo sobre la imagen · la lupa muestra dónde estás</p></header>
+<header><h1>Color</h1><p>Arrastra el dedo sobre la imagen · la lupa muestra dónde estás · pellizca para ampliar</p></header>
 <div id="pstage">
  <button id="pph" type="button"><svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-9 8"/></svg><span>Toca aquí o en <b>Elegir foto</b><br>para empezar</span></button>
  <canvas id="pv" hidden></canvas>
  <span id="pin"></span>
+ <div class="zoom" role="group" aria-label="Zoom" hidden><button type="button" data-z="-1" aria-label="Alejar">−</button><button type="button" data-z="0" aria-label="Ajustar a la pantalla">1×</button><button type="button" data-z="1" aria-label="Acercar">+</button></div>
 </div>
 <section class="card">
  <div id="cur"><b id="csw"></b>
@@ -195,11 +204,69 @@ async function load(file){
   view.width=W;view.height=H;view.hidden=false;$('ph').style.display='none';
   imgKey=`${file.name||'img'}_${file.size||0}_${file.lastModified||0}`;
   pv.width=W;pv.height=H;pctx.putImageData(src,0,0);pv.hidden=false;$('pph').style.display='none';
-  $('pin').style.display='none';selIdx=-1;loadPal();
+  pinAt=null;selIdx=-1;loadPal();
+  document.querySelectorAll('.zoom').forEach(z=>z.hidden=false);Z.s=1;Z.x=Z.y=0;applyZoom();
   render();
  }catch(e){toast('No se pudo abrir la imagen')}
  $('busy').style.display='none';
 }
+
+/* ===== Zoom (compartido por las dos pestañas) =====
+   Z.x / Z.y = desplazamiento en fracciones del tamaño del lienzo, así vale para ambas vistas */
+const Z={s:1,x:0,y:0},ZMAX=10;let pinAt=null;
+const zStage=()=>$(tab==='V'?'stage':'pstage'),zCanvas=()=>tab==='V'?view:pv;
+function applyZoom(){
+ const st=zStage(),c=zCanvas(),w=c.offsetWidth,h=c.offsetHeight;
+ if(w&&h){const mx=Math.max(0,(w*Z.s-st.clientWidth)/2/w),my=Math.max(0,(h*Z.s-st.clientHeight)/2/h);
+  Z.x=Math.max(-mx,Math.min(mx,Z.x));Z.y=Math.max(-my,Math.min(my,Z.y))}
+ const t=Z.s===1?'none':`translate(${Z.x*100}%,${Z.y*100}%) scale(${Z.s})`;
+ view.style.transform=t;pv.style.transform=t;
+ $('stage').classList.toggle('zoomed',Z.s>1);
+ document.querySelectorAll('.zoom [data-z="0"]').forEach(b=>b.textContent=(Z.s<9.95?Z.s.toFixed(1).replace('.0','').replace('.',','):'10')+'×');
+ placePin();
+}
+// Lleva a escala s dejando bajo (x1,y1) el punto de la foto que estaba bajo (x0,y0)
+function zoomTo(s,x0,y0,x1=x0,y1=y0){
+ const r=zStage().getBoundingClientRect(),c=zCanvas(),w=c.offsetWidth,h=c.offsetHeight;if(!w||!h)return;
+ const cx=r.left+r.width/2,cy=r.top+r.height/2;
+ s=Math.max(1,Math.min(ZMAX,s));if(s<1.02)s=1;
+ const k=s/Z.s;
+ Z.x=(x1-cx-(x0-cx-Z.x*w)*k)/w;Z.y=(y1-cy-(y0-cy-Z.y*h)*k)/h;Z.s=s;applyZoom();
+}
+function zoomGestures(st,one){ // one = qué hace un solo dedo: {down,move,up,cancel,tap}
+ const pts=new Map();let multi=false;
+ const two=()=>{const[a,b]=[...pts.values()];return{x:(a.x+b.x)/2,y:(a.y+b.y)/2,d:Math.max(1,Math.hypot(a.x-b.x,a.y-b.y))}};
+ st.addEventListener('pointerdown',e=>{
+  if(!src||e.button>0||pts.size>1||e.target.closest('button'))return;
+  pts.set(e.pointerId,{x:e.clientX,y:e.clientY});try{st.setPointerCapture(e.pointerId)}catch(_){}
+  if(pts.size===1){multi=false;one.down(e)}else{multi=true;one.cancel()}
+ });
+ st.addEventListener('pointermove',e=>{
+  const p=pts.get(e.pointerId);if(!p)return;
+  if(pts.size===2){const a=two();p.x=e.clientX;p.y=e.clientY;const b=two();zoomTo(Z.s*b.d/a.d,a.x,a.y,b.x,b.y)}
+  else{const dx=e.clientX-p.x,dy=e.clientY-p.y;p.x=e.clientX;p.y=e.clientY;if(!multi)one.move(e,dx,dy)}
+ });
+ const end=e=>{if(!pts.delete(e.pointerId))return;if(!multi){if(e.type==='pointerup')one.up(e);else one.cancel()}};
+ st.addEventListener('pointerup',end);st.addEventListener('pointercancel',end);
+ // Con dos dedos, que no se desplace ni amplíe la página
+ for(const t of['touchstart','touchmove'])st.addEventListener(t,e=>{if(src&&e.touches.length>1&&e.cancelable)e.preventDefault()},{passive:false});
+ st.addEventListener('gesturestart',e=>e.preventDefault());
+ // Ordenador: Ctrl/⌘ + rueda (o pellizco en el trackpad)
+ st.addEventListener('wheel',e=>{if(!src||!(e.ctrlKey||e.metaKey))return;e.preventDefault();zoomTo(Z.s*Math.exp(-Math.max(-60,Math.min(60,e.deltaY))*.008),e.clientX,e.clientY)},{passive:false});
+ st.querySelector('.zoom').onclick=e=>{const b=e.target.closest('button');if(!b)return;const d=+b.dataset.z,r=st.getBoundingClientRect();
+  zoomTo(d?Z.s*(d>0?1.5:1/1.5):1,r.left+r.width/2,r.top+r.height/2)};
+ new ResizeObserver(()=>{if(st===zStage())applyZoom()}).observe(st);
+}
+// Valores: un dedo mueve la foto ampliada; doble toque amplía o vuelve a 1×
+let moved=0,lastTap=null;
+zoomGestures($('stage'),{
+ down(){moved=0},
+ move(e,dx,dy){moved+=Math.abs(dx)+Math.abs(dy);if(Z.s>1){Z.x+=dx/view.offsetWidth;Z.y+=dy/view.offsetHeight;applyZoom()}},
+ up(e){if(moved>12){lastTap=null;return}
+  if(lastTap&&e.timeStamp-lastTap.t<320&&Math.hypot(e.clientX-lastTap.x,e.clientY-lastTap.y)<40){lastTap=null;zoomTo(Z.s>1?1:2.5,e.clientX,e.clientY)}
+  else lastTap={t:e.timeStamp,x:e.clientX,y:e.clientY}},
+ cancel(){lastTap=null}
+});
 
 /* ===== VALORES ===== */
 function bandOf(l){let b=0;while(b<cuts.length&&l>=cuts[b])b++;return b}
@@ -292,11 +359,13 @@ function showColor(h){
  $('chsv').textContent=`${H_}°  ${S_}%  ${V_}%`;$('crgb').textContent=`${r}  ${g}  ${b}`;$('cl').textContent=lOf(r,g,b);
 }
 // Lupa: 15×15 píxeles ampliados, por encima del dedo para que se vea
-const loupe=$('loupe'),lc=$('lc'),lctx=lc.getContext('2d'),pin=$('pin'),pst=$('pstage');
+const loupe=$('loupe'),lc=$('lc'),lctx=lc.getContext('2d'),pst=$('pstage');
 function pickAt(e){
- const r=pv.getBoundingClientRect();
- const x=Math.max(0,Math.min(W-1,Math.floor((e.clientX-r.left)/r.width*W)));
- const y=Math.max(0,Math.min(H-1,Math.floor((e.clientY-r.top)/r.height*H)));
+ const r=pv.getBoundingClientRect(),v=pst.getBoundingClientRect();
+ // Solo se elige dentro de lo visible, aunque la foto ampliada siga fuera del marco
+ const px=Math.max(v.left,Math.min(v.right-1,e.clientX)),py=Math.max(v.top,Math.min(v.bottom-1,e.clientY));
+ const x=Math.max(0,Math.min(W-1,Math.floor((px-r.left)/r.width*W)));
+ const y=Math.max(0,Math.min(H-1,Math.floor((py-r.top)/r.height*H)));
  const p=src.data,i=(y*W+x)*4;showColor(toHex(p[i],p[i+1],p[i+2]));
  lctx.fillStyle='#000';lctx.fillRect(0,0,15,15);
  const sx=Math.max(0,x-7),sy=Math.max(0,y-7),ex=Math.min(W,x+8),ey=Math.min(H,y+8);
@@ -304,15 +373,25 @@ function pickAt(e){
  const sz=132,up=e.clientY-sz-60;
  loupe.style.left=Math.max(8,Math.min(innerWidth-sz-8,e.clientX-sz/2))+'px';
  loupe.style.top=(up>8?up:e.clientY+60)+'px';loupe.style.display='block';
- const sr=pst.getBoundingClientRect();
- pin.style.left=(r.left-sr.left+(x+.5)/W*r.width)+'px';pin.style.top=(r.top-sr.top+(y+.5)/H*r.height)+'px';pin.style.display='block';
+ pinAt=[x,y];placePin();
  selIdx=-1;drawPal();
 }
-let picking=false;
-pst.addEventListener('pointerdown',e=>{if(!src||e.target.closest('#pph'))return;picking=true;pst.setPointerCapture(e.pointerId);pickAt(e)});
-pst.addEventListener('pointermove',e=>{if(picking)pickAt(e)});
-const endP=()=>{picking=false;loupe.style.display='none'};
-pst.addEventListener('pointerup',endP);pst.addEventListener('pointercancel',endP);
+function placePin(){
+ const pin=$('pin');if(!pinAt||tab!=='P'){pin.style.display='none';return}
+ const r=pv.getBoundingClientRect(),sr=$('pstage').getBoundingClientRect();
+ pin.style.left=(r.left-sr.left+(pinAt[0]+.5)/W*r.width)+'px';pin.style.top=(r.top-sr.top+(pinAt[1]+.5)/H*r.height)+'px';pin.style.display='block';
+}
+// Un dedo elige color; si entra un segundo dedo es zoom y se recupera el color anterior
+let before=null;
+const hideLoupe=()=>{loupe.style.display='none'};
+zoomGestures(pst,{
+ down(e){before={hex:curHex,pin:pinAt,sel:selIdx};pickAt(e)},
+ move(e){pickAt(e)},
+ up(){before=null;hideLoupe()},
+ cancel(){hideLoupe();if(!before)return;
+  if(before.hex)showColor(before.hex);else{curHex=null;$('csw').style.background='';for(const k of['chex','chsv','crgb','cl'])$(k).textContent='—'}
+  pinAt=before.pin;selIdx=before.sel;before=null;placePin();drawPal()}
+});
 
 // Paleta por imagen, guardada en el dispositivo
 function loadPal(){pal=store.get('calcar-pal-'+imgKey,[]);drawPal()}
@@ -322,7 +401,7 @@ function drawPal(){
   :'<p class="empty">Aún no hay colores. Elige uno en la imagen y toca <b>Guardar color</b>.</p>';
  $('pcount').textContent=pal.length?pal.length+(pal.length>1?' colores':' color'):'';
 }
-$('pal').onclick=e=>{const b=e.target.closest('button[data-i]');if(!b)return;selIdx=+b.dataset.i;showColor(pal[selIdx]);pin.style.display='none';drawPal()};
+$('pal').onclick=e=>{const b=e.target.closest('button[data-i]');if(!b)return;selIdx=+b.dataset.i;showColor(pal[selIdx]);pinAt=null;placePin();drawPal()};
 $('addC').onclick=()=>{
  if(!src){toast('Primero elige una foto');return}if(!curHex){toast('Toca la imagen para elegir un color');return}
  if(pal.includes(curHex)){toast('Ese color ya está en la paleta');return}
@@ -350,6 +429,7 @@ function setTab(t){
  tab=t;
  document.querySelectorAll('#tabs button').forEach(b=>b.setAttribute('aria-selected',b.dataset.t===t));
  $('tabV').hidden=t!=='V';$('tabP').hidden=t!=='P';
+ applyZoom();
  render();
 }
 document.querySelectorAll('#tabs button').forEach(b=>b.onclick=()=>setTab(b.dataset.t));
