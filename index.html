@@ -169,7 +169,7 @@ header p{margin:2px 0 0;color:var(--mute);font-size:14px}
 const MAX_SIDE=1600,MIN_LV=2,MAX_LV=9,MIN_GAP=2;
 const $=id=>document.getElementById(id);
 const view=$('view'),vctx=view.getContext('2d'),cb=$('cuts'),cctx=cb.getContext('2d');
-let W=0,H=0,src=null,L=null,hist=new Float32Array(101),levels=5,cuts=[],mode=0,bands=null;
+let W=0,H=0,src=null,L=null,hist=new Float32Array(101),levels=4,cuts=[],mode=0,bands=null;
 let tab='V';
 const GRAY=new Uint8Array(101);for(let l=0;l<=100;l++)GRAY[l]=0; // se rellena tras definir grayForL
 const pv=$('pv'),pctx=pv.getContext('2d',{willReadFrequently:true});
@@ -433,7 +433,7 @@ function setTab(t){
  render();
 }
 document.querySelectorAll('#tabs button').forEach(b=>b.onclick=()=>setTab(b.dataset.t));
-defCuts();computeBands();setTab('V');
+setLevels(levels);computeBands();setTab('V');
 }
 </script>
 </body>
